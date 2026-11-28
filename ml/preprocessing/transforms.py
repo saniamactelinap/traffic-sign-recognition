@@ -1,4 +1,4 @@
-"""Reusable image preprocessing transforms for traffic sign recognition."""
+"""Reusable image preprocessing and training augmentation transforms for traffic signs."""
 
 from __future__ import annotations
 
@@ -9,6 +9,18 @@ from torchvision import transforms as T
 IMAGE_SIZE: Tuple[int, int] = (32, 32)
 NORMALIZE_MEAN: Tuple[float, float, float] = (0.5, 0.5, 0.5)
 NORMALIZE_STD: Tuple[float, float, float] = (0.5, 0.5, 0.5)
+
+# Conservative training-only augmentation parameters tuned for 32x32 traffic signs.
+AUGMENT_ROTATION_DEGREES: float = 10.0
+AUGMENT_TRANSLATE: Tuple[float, float] = (0.08, 0.08)
+AUGMENT_BRIGHTNESS: float = 0.25
+AUGMENT_CONTRAST: float = 0.25
+AUGMENT_BLUR_PROB: float = 0.2
+AUGMENT_BLUR_KERNEL_SIZE: int = 3
+AUGMENT_BLUR_SIGMA: Tuple[float, float] = (0.3, 1.0)
+AUGMENT_ERASE_PROB: float = 0.2
+AUGMENT_ERASE_SCALE: Tuple[float, float] = (0.03, 0.12)
+AUGMENT_ERASE_RATIO: Tuple[float, float] = (0.5, 2.0)
 
 
 def _validate_image_size(image_size: Tuple[int, int]) -> Tuple[int, int]:
@@ -24,7 +36,7 @@ def _validate_image_size(image_size: Tuple[int, int]) -> Tuple[int, int]:
     return image_size
 
 
-def _build_base_transforms(
+def _build_eval_transforms(
     image_size: Tuple[int, int] = IMAGE_SIZE,
     mean: Tuple[float, float, float] = NORMALIZE_MEAN,
     std: Tuple[float, float, float] = NORMALIZE_STD,
@@ -46,20 +58,54 @@ def _build_base_transforms(
 
 
 def get_train_transforms(image_size: Tuple[int, int] = IMAGE_SIZE) -> T.Compose:
-    """Return the preprocessing transform pipeline for training images.
+    """Return the stochastic preprocessing and augmentation pipeline for training images.
 
-    Currently matches :func:`get_eval_transforms` (deterministic resize to
-    ``(32, 32)``, tensor conversion, and ``[-1, 1]`` normalization) with no
-    random augmentation.
+    Applies deterministic resizing to ``image_size`` followed by conservative,
+    semantics-preserving augmentations (no horizontal/vertical flips or perspective
+    warps): small random rotation/translation, moderate brightness/contrast jitter,
+    occasional mild Gaussian blur, tensor conversion, RGB normalization to ``[-1, 1]``,
+    and occasional small random tensor erasing.
 
     Args:
         image_size: Target ``(height, width)`` spatial dimensions.
             Defaults to ``(32, 32)``.
 
     Returns:
-        Composed ``torchvision.transforms.Compose`` pipeline.
+        Composed ``torchvision.transforms.Compose`` pipeline for training.
     """
-    return _build_base_transforms(image_size=image_size)
+    validated_size = _validate_image_size(image_size)
+    return T.Compose(
+        [
+            T.Resize(validated_size),
+            T.RandomAffine(
+                degrees=AUGMENT_ROTATION_DEGREES,
+                translate=AUGMENT_TRANSLATE,
+                interpolation=T.InterpolationMode.BILINEAR,
+                fill=0,
+            ),
+            T.ColorJitter(
+                brightness=AUGMENT_BRIGHTNESS,
+                contrast=AUGMENT_CONTRAST,
+            ),
+            T.RandomApply(
+                [
+                    T.GaussianBlur(
+                        kernel_size=AUGMENT_BLUR_KERNEL_SIZE,
+                        sigma=AUGMENT_BLUR_SIGMA,
+                    )
+                ],
+                p=AUGMENT_BLUR_PROB,
+            ),
+            T.ToTensor(),
+            T.Normalize(mean=NORMALIZE_MEAN, std=NORMALIZE_STD),
+            T.RandomErasing(
+                p=AUGMENT_ERASE_PROB,
+                scale=AUGMENT_ERASE_SCALE,
+                ratio=AUGMENT_ERASE_RATIO,
+                value=0.0,
+            ),
+        ]
+    )
 
 
 def get_eval_transforms(image_size: Tuple[int, int] = IMAGE_SIZE) -> T.Compose:
@@ -72,10 +118,20 @@ def get_eval_transforms(image_size: Tuple[int, int] = IMAGE_SIZE) -> T.Compose:
     Returns:
         Composed ``torchvision.transforms.Compose`` pipeline.
     """
-    return _build_base_transforms(image_size=image_size)
+    return _build_eval_transforms(image_size=image_size)
 
 
 __all__ = [
+    "AUGMENT_BLUR_KERNEL_SIZE",
+    "AUGMENT_BLUR_PROB",
+    "AUGMENT_BLUR_SIGMA",
+    "AUGMENT_BRIGHTNESS",
+    "AUGMENT_CONTRAST",
+    "AUGMENT_ERASE_PROB",
+    "AUGMENT_ERASE_RATIO",
+    "AUGMENT_ERASE_SCALE",
+    "AUGMENT_ROTATION_DEGREES",
+    "AUGMENT_TRANSLATE",
     "IMAGE_SIZE",
     "NORMALIZE_MEAN",
     "NORMALIZE_STD",
