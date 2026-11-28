@@ -163,6 +163,7 @@ def create_train_val_loaders(
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: Optional[bool] = None,
+    train_transform: Optional[TransformFn] = None,
 ) -> Tuple[DataLoader, DataLoader]:
     """Load the local GTSRB training split and return stratified train/val DataLoaders.
 
@@ -191,6 +192,7 @@ def create_train_val_loaders(
         batch_size=batch_size,
         num_workers=num_workers,
         pin_memory=pin_memory,
+        train_transform=train_transform,
     )
 
 

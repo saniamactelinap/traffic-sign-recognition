@@ -16,7 +16,13 @@ import torch
 from ml.data.class_mapping import NUM_CLASSES
 from ml.data.loaders import create_train_val_loaders
 from ml.models.cnn import DEFAULT_DROPOUT_RATE, TrafficSignCNN
+from ml.preprocessing.transforms import (
+    get_train_transforms,
+    get_train_transforms_illumination,
+)
 from ml.training.engine import select_device, train_model
+
+VALID_TRAIN_TRANSFORM_VARIANTS: tuple[str, ...] = ("default", "illumination")
 
 PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
 DEFAULT_CHECKPOINT_DIR: Path = PROJECT_ROOT / "artifacts" / "checkpoints"
@@ -145,6 +151,18 @@ def _validate_training_args(
     select_device(device)
 
 
+def _resolve_train_transform(variant: str) -> Any:
+    """Resolve the requested training augmentation variant cleanly."""
+    if variant == "default":
+        return get_train_transforms()
+    if variant == "illumination":
+        return get_train_transforms_illumination()
+    raise ValueError(
+        f"Invalid train_transform_variant {variant!r}. "
+        f"Expected one of: {VALID_TRAIN_TRANSFORM_VARIANTS}."
+    )
+
+
 def run_training(
     epochs: int = 20,
     batch_size: int = 64,
@@ -157,6 +175,7 @@ def run_training(
     history_path: Optional[Union[str, Path]] = DEFAULT_HISTORY_PATH,
     root: Optional[Union[str, Path]] = None,
     dropout_rate: float = DEFAULT_DROPOUT_RATE,
+    train_transform_variant: str = "default",
 ) -> dict[str, Any]:
     """Orchestrate reproducible GTSRB CNN training using existing pipeline modules.
 
@@ -197,6 +216,7 @@ def run_training(
         random_state=random_state,
         device=device,
     )
+    resolved_train_transform = _resolve_train_transform(train_transform_variant)
     set_seed(random_state)
 
     train_loader, val_loader = create_train_val_loaders(
@@ -205,6 +225,7 @@ def run_training(
         random_state=random_state,
         batch_size=batch_size,
         num_workers=num_workers,
+        train_transform=resolved_train_transform,
     )
 
     model = TrafficSignCNN(num_classes=NUM_CLASSES, dropout_rate=dropout_rate)
@@ -228,6 +249,7 @@ def run_training(
         "num_workers": num_workers,
         "num_classes": NUM_CLASSES,
         "dropout_rate": float(dropout_rate),
+        "train_transform_variant": train_transform_variant,
     }
 
     if history_path is not None:
@@ -310,6 +332,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         default=DEFAULT_HISTORY_PATH,
         help=f"Output JSON path for training history (default: {DEFAULT_HISTORY_PATH}).",
     )
+    parser.add_argument(
+        "--train-transform-variant",
+        choices=VALID_TRAIN_TRANSFORM_VARIANTS,
+        default="default",
+        help="Training augmentation variant ('default' or 'illumination'; default: 'default').",
+    )
     return parser.parse_args(argv)
 
 
@@ -329,6 +357,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             history_path=args.history_path,
             root=args.root,
             dropout_rate=args.dropout_rate,
+            train_transform_variant=args.train_transform_variant,
         )
     except (FileNotFoundError, ValueError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

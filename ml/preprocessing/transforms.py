@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Tuple
+import random
+from typing import Sequence, Tuple
 
 from torchvision import transforms as T
+from torchvision.transforms import functional as F
 
 IMAGE_SIZE: Tuple[int, int] = (32, 32)
 NORMALIZE_MEAN: Tuple[float, float, float] = (0.5, 0.5, 0.5)
@@ -21,6 +23,35 @@ AUGMENT_BLUR_SIGMA: Tuple[float, float] = (0.3, 1.0)
 AUGMENT_ERASE_PROB: float = 0.2
 AUGMENT_ERASE_SCALE: Tuple[float, float] = (0.03, 0.12)
 AUGMENT_ERASE_RATIO: Tuple[float, float] = (0.5, 2.0)
+
+# Illumination-aware augmentation parameters (Variant 3): broader darker range + mild gamma.
+ILLUM_BRIGHTNESS: Tuple[float, float] = (0.40, 1.20)
+ILLUM_CONTRAST: Tuple[float, float] = (0.70, 1.30)
+ILLUM_GAMMA_RANGE: Tuple[float, float] = (0.80, 1.35)
+ILLUM_GAMMA_PROB: float = 0.30
+
+
+class RandomGamma:
+    """Stochastically apply mild gamma correction to a PIL image without clipping extremes."""
+
+    def __init__(self, gamma_range: Tuple[float, float] = ILLUM_GAMMA_RANGE) -> None:
+        if (
+            not isinstance(gamma_range, tuple)
+            or len(gamma_range) != 2
+            or gamma_range[0] <= 0.0
+            or gamma_range[0] > gamma_range[1]
+        ):
+            raise ValueError(
+                f"gamma_range must be a valid positive (min, max) tuple, got {gamma_range!r}."
+            )
+        self.gamma_range = (float(gamma_range[0]), float(gamma_range[1]))
+
+    def __call__(self, image: object) -> object:
+        gamma = random.uniform(self.gamma_range[0], self.gamma_range[1])
+        return F.adjust_gamma(image, gamma=gamma, gain=1.0)
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(gamma_range={self.gamma_range})"
 
 
 def _validate_image_size(image_size: Tuple[int, int]) -> Tuple[int, int]:
@@ -57,22 +88,11 @@ def _build_eval_transforms(
     )
 
 
-def get_train_transforms(image_size: Tuple[int, int] = IMAGE_SIZE) -> T.Compose:
-    """Return the stochastic preprocessing and augmentation pipeline for training images.
-
-    Applies deterministic resizing to ``image_size`` followed by conservative,
-    semantics-preserving augmentations (no horizontal/vertical flips or perspective
-    warps): small random rotation/translation, moderate brightness/contrast jitter,
-    occasional mild Gaussian blur, tensor conversion, RGB normalization to ``[-1, 1]``,
-    and occasional small random tensor erasing.
-
-    Args:
-        image_size: Target ``(height, width)`` spatial dimensions.
-            Defaults to ``(32, 32)``.
-
-    Returns:
-        Composed ``torchvision.transforms.Compose`` pipeline for training.
-    """
+def _build_augmented_transforms(
+    image_size: Tuple[int, int],
+    illumination_transforms: Sequence[object],
+) -> T.Compose:
+    """Build shared spatial, illumination, blur, normalization, and erasing pipeline."""
     validated_size = _validate_image_size(image_size)
     return T.Compose(
         [
@@ -83,10 +103,7 @@ def get_train_transforms(image_size: Tuple[int, int] = IMAGE_SIZE) -> T.Compose:
                 interpolation=T.InterpolationMode.BILINEAR,
                 fill=0,
             ),
-            T.ColorJitter(
-                brightness=AUGMENT_BRIGHTNESS,
-                contrast=AUGMENT_CONTRAST,
-            ),
+            *illumination_transforms,
             T.RandomApply(
                 [
                     T.GaussianBlur(
@@ -105,6 +122,66 @@ def get_train_transforms(image_size: Tuple[int, int] = IMAGE_SIZE) -> T.Compose:
                 value=0.0,
             ),
         ]
+    )
+
+
+def get_train_transforms(image_size: Tuple[int, int] = IMAGE_SIZE) -> T.Compose:
+    """Return the stochastic preprocessing and augmentation pipeline for training images.
+
+    Applies deterministic resizing to ``image_size`` followed by conservative,
+    semantics-preserving augmentations (no horizontal/vertical flips or perspective
+    warps): small random rotation/translation, moderate brightness/contrast jitter,
+    occasional mild Gaussian blur, tensor conversion, RGB normalization to ``[-1, 1]``,
+    and occasional small random tensor erasing.
+
+    Args:
+        image_size: Target ``(height, width)`` spatial dimensions.
+            Defaults to ``(32, 32)``.
+
+    Returns:
+        Composed ``torchvision.transforms.Compose`` pipeline for training.
+    """
+    return _build_augmented_transforms(
+        image_size=image_size,
+        illumination_transforms=[
+            T.ColorJitter(
+                brightness=AUGMENT_BRIGHTNESS,
+                contrast=AUGMENT_CONTRAST,
+            ),
+        ],
+    )
+
+
+def get_train_transforms_illumination(
+    image_size: Tuple[int, int] = IMAGE_SIZE,
+) -> T.Compose:
+    """Return the illumination-aware stochastic augmentation pipeline (Variant 3).
+
+    Retains the spatial, blur, normalization, and random-erasing behaviour of
+    :func:`get_train_transforms` while expanding brightness jitter into darker
+    conditions ``(0.40, 1.20)``, moderate contrast ``(0.70, 1.30)``, and
+    occasional mild gamma adjustment ``(0.80, 1.35)`` without altering hue or
+    saturation.
+
+    Args:
+        image_size: Target ``(height, width)`` spatial dimensions.
+            Defaults to ``(32, 32)``.
+
+    Returns:
+        Composed ``torchvision.transforms.Compose`` pipeline for training.
+    """
+    return _build_augmented_transforms(
+        image_size=image_size,
+        illumination_transforms=[
+            T.ColorJitter(
+                brightness=ILLUM_BRIGHTNESS,
+                contrast=ILLUM_CONTRAST,
+            ),
+            T.RandomApply(
+                [RandomGamma(gamma_range=ILLUM_GAMMA_RANGE)],
+                p=ILLUM_GAMMA_PROB,
+            ),
+        ],
     )
 
 
@@ -132,9 +209,15 @@ __all__ = [
     "AUGMENT_ERASE_SCALE",
     "AUGMENT_ROTATION_DEGREES",
     "AUGMENT_TRANSLATE",
+    "ILLUM_BRIGHTNESS",
+    "ILLUM_CONTRAST",
+    "ILLUM_GAMMA_PROB",
+    "ILLUM_GAMMA_RANGE",
     "IMAGE_SIZE",
     "NORMALIZE_MEAN",
     "NORMALIZE_STD",
+    "RandomGamma",
     "get_eval_transforms",
     "get_train_transforms",
+    "get_train_transforms_illumination",
 ]
