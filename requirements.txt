@@ -1,0 +1,28 @@
+# Deep Learning & Computer Vision
+torch
+torchvision
+numpy
+Pillow
+opencv-python-headless
+
+# Data Handling, Metrics & Visualization
+scikit-learn
+matplotlib
+tqdm
+PyYAML
+
+# FastAPI Backend & Validation
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+pydantic-settings
+
+# MongoDB Persistence
+motor
+pymongo
+
+# Environment & Testing
+python-dotenv
+pytest
+httpx
