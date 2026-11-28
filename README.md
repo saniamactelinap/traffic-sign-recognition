@@ -1,6 +1,6 @@
 # Deep Learning-Based Traffic Sign Recognition and Robustness Evaluation System
 
-A final-year engineering project for traffic sign classification on the **German Traffic Sign Recognition Benchmark (GTSRB)** using **PyTorch**, paired with **Grad-CAM** visual explainability, **image perturbation robustness analysis**, a **FastAPI** backend with **MongoDB** prediction history persistence, and a **React + Vite** web interface.
+A project for traffic sign classification on the **German Traffic Sign Recognition Benchmark (GTSRB)** using **PyTorch**, paired with **Grad-CAM** visual explainability, **image perturbation robustness analysis**, a **FastAPI** backend with **MongoDB** prediction history persistence, and a **React + Vite** web interface.
 
 ---
 
