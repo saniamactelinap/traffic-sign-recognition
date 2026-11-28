@@ -378,16 +378,22 @@ def _save_metrics_summary_plot(
 def save_evaluation_artifacts(
     results: Mapping[str, Any],
     reports_dir: Union[str, Path] = DEFAULT_REPORTS_DIR,
+    output_prefix: str = "",
 ) -> dict[str, Path]:
     """Save JSON, CSV, and PNG evaluation artifacts under ``artifacts/reports/``."""
+    if not isinstance(output_prefix, str) or any(sep in output_prefix for sep in ("/", "\\")):
+        raise ValueError(
+            f"output_prefix must be a filename prefix without path separators, got {output_prefix!r}."
+        )
+
     target_dir = Path(reports_dir).expanduser().resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    metrics_json_path = target_dir / "test_metrics.json"
-    report_csv_path = target_dir / "test_classification_report.csv"
-    misclassified_csv_path = target_dir / "misclassified_samples.csv"
-    cm_png_path = target_dir / "test_confusion_matrix.png"
-    summary_png_path = target_dir / "test_metrics_summary.png"
+    metrics_json_path = target_dir / f"{output_prefix}test_metrics.json"
+    report_csv_path = target_dir / f"{output_prefix}test_classification_report.csv"
+    misclassified_csv_path = target_dir / f"{output_prefix}misclassified_samples.csv"
+    cm_png_path = target_dir / f"{output_prefix}test_confusion_matrix.png"
+    summary_png_path = target_dir / f"{output_prefix}test_metrics_summary.png"
 
     json_payload = {
         key: value
@@ -456,6 +462,7 @@ def run_test_evaluation(
     num_workers: int = 0,
     device: Optional[Union[str, torch.device]] = "cpu",
     dropout_rate: float = DEFAULT_DROPOUT_RATE,
+    output_prefix: str = "",
 ) -> dict[str, Any]:
     """Load the saved checkpoint and evaluate strictly on the official GTSRB test split."""
     if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size <= 0:
@@ -504,7 +511,11 @@ def run_test_evaluation(
         **eval_results,
     }
 
-    artifact_paths = save_evaluation_artifacts(full_results, reports_dir=reports_dir)
+    artifact_paths = save_evaluation_artifacts(
+        full_results,
+        reports_dir=reports_dir,
+        output_prefix=output_prefix,
+    )
     full_results["artifacts"] = {key: str(path) for key, path in artifact_paths.items()}
     return full_results
 
@@ -556,6 +567,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         default=DEFAULT_DROPOUT_RATE,
         help=f"Model dropout rate (default: {DEFAULT_DROPOUT_RATE}).",
     )
+    parser.add_argument(
+        "--output-prefix",
+        type=str,
+        default="",
+        help="Optional filename prefix for generated report files (default: '').",
+    )
     return parser.parse_args(argv)
 
 
@@ -571,6 +588,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             num_workers=args.num_workers,
             device=args.device,
             dropout_rate=args.dropout_rate,
+            output_prefix=args.output_prefix,
         )
     except (FileNotFoundError, ValueError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
